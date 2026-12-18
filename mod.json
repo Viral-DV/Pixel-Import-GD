@@ -1,6 +1,6 @@
 {
-  "geode": "4.0.0",
-  "gd": { "win": "2.2074", "android": "2.2074" },
+  "geode": "5.0.0",
+  "gd": { "win": "2.2081", "android": "2.2081" },
   "id": "you.pixel-import",
   "name": "Pixel Import",
   "version": "v1.0.0",

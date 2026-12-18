@@ -1,14 +1,23 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorPauseLayer.hpp>
 #include <Geode/utils/file.hpp>
+#include <Geode/utils/async.hpp>
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
+#include <string>
 
 using namespace geode::prelude;
 
-static void alertMsg(char const* text) {
-    FLAlertLayer::create("Pixel Import", text, "OK")->show();
+static void alertMsg(std::string const& text) {
+    FLAlertLayer::create("Pixel Import", text.c_str(), "OK")->show();
+}
+
+static void setChannelColor(GJEffectManager* em, int id, ccColor3B color) {
+    if (!em) return;
+    auto act = ColorAction::create(color, false, 0);
+    act->m_colorID = id;
+    em->setColorAction(act, id);
 }
 
 static void importImage(std::filesystem::path const& path) {
@@ -40,7 +49,7 @@ static void importImage(std::filesystem::path const& path) {
     unsigned char* d = img->getData();
     int bpp = img->hasAlpha() ? 4 : 3;
 
-    // 1. Reduce colors until palette fits into available channels
+    // 1. Reduce colors until the palette fits into the available channels
     std::unordered_map<uint32_t, int> palMap;
     int shift = 0;
     for (; shift <= 7; ++shift) {
@@ -74,14 +83,12 @@ static void importImage(std::filesystem::path const& path) {
     }
     img->release();
 
-    // 2. Set color channels
-    auto em = lel->m_effectManager;
+    // 2. Create color channels (in the editor layer and in the level settings, so they are saved)
+    GJEffectManager* em1 = lel->m_effectManager;
+    GJEffectManager* em2 = lel->m_levelSettings ? lel->m_levelSettings->m_effectManager : nullptr;
     for (size_t i = 0; i < palette.size(); ++i) {
-        if (auto act = em->getColorAction(startCh + (int)i)) {
-            act->m_color = palette[i];
-            act->m_fromColor = palette[i];
-            act->m_toColor = palette[i];
-        }
+        setChannelColor(em1, startCh + (int)i, palette[i]);
+        if (em2 && em2 != em1) setChannelColor(em2, startCh + (int)i, palette[i]);
     }
 
     // 3. Place blocks (merge horizontal runs of the same color)
@@ -90,6 +97,7 @@ static void importImage(std::filesystem::path const& path) {
     float oy = center.y - (h * pxSize) / 2.f;
     float sy = pxSize / 30.f;
 
+    auto created = CCArray::create();
     int count = 0;
     for (int y = 0; y < h; ++y) {
         int x = 0;
@@ -100,27 +108,24 @@ static void importImage(std::filesystem::path const& path) {
             while (x + run < w && cell[y * w + x + run] == c) ++run;
 
             CCPoint pos(ox + (x + (run - 1) / 2.f) * pxSize, oy + (h - 1 - y) * pxSize);
-            if (auto obj = lel->createObject(objID, pos, false)) {
+            if (auto obj = lel->createObject(objID, pos, true)) {
                 obj->updateCustomScaleX(run * pxSize / 30.f);
                 obj->updateCustomScaleY(sy);
                 int ch = startCh + c;
                 if (obj->m_baseColor) obj->m_baseColor->m_colorID = ch;
                 if (obj->m_detailColor) obj->m_detailColor->m_colorID = ch;
+                created->addObject(obj);
                 ++count;
             }
             x += run;
         }
     }
-    em->updateColors();
+    lel->updateObjectColors(created);
 
-    alertMsg(fmt::format("Done: {} objects, {} colors.", count, palette.size()).c_str());
+    alertMsg(fmt::format("Done: {} objects, {} colors.", count, palette.size()));
 }
 
 class $modify(PixelImportPause, EditorPauseLayer) {
-    struct Fields {
-        EventListener<Task<Result<std::filesystem::path>>> listener;
-    };
-
     bool init(LevelEditorLayer* lel) {
         if (!EditorPauseLayer::init(lel)) return false;
 
@@ -136,13 +141,16 @@ class $modify(PixelImportPause, EditorPauseLayer) {
     }
 
     void onPixelImport(CCObject*) {
-        m_fields->listener.bind([](auto* ev) {
-            if (auto res = ev->getValue()) {
-                if (res->isOk()) importImage(res->unwrap());
-            }
-        });
         file::FilePickOptions opts;
         opts.filters = {{"Images", {"*.png", "*.jpg", "*.jpeg"}}};
-        m_fields->listener.setFilter(file::pick(file::PickMode::OpenFile, opts));
+        async::spawn(
+            file::pick(file::PickMode::OpenFile, opts),
+            [](Result<std::optional<std::filesystem::path>> result) {
+                if (!result.isOk()) return;
+                auto opt = result.unwrap();
+                if (!opt) return; // user cancelled
+                importImage(*opt);
+            }
+        );
     }
 };
