@@ -10,6 +10,9 @@ endif()
 
 project(PixelImport VERSION 1.0.0)
 
+# Workaround: fmt consteval error with newer Clang/NDK
+add_compile_definitions(FMT_USE_CONSTEVAL=0)
+
 file(GLOB SOURCES CONFIGURE_DEPENDS src/*.cpp)
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
 
