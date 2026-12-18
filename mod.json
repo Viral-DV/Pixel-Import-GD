@@ -1,0 +1,16 @@
+{
+  "geode": "4.0.0",
+  "gd": { "win": "2.2074", "android": "2.2074" },
+  "id": "you.pixel-import",
+  "name": "Pixel Import",
+  "version": "v1.0.0",
+  "developer": "you",
+  "description": "Imports an image pixel by pixel into the editor as colored blocks.",
+  "settings": {
+    "object-id": { "type": "int", "name": "Block object ID", "description": "Object used as a pixel (211 = small square block).", "default": 211, "min": 1, "max": 4000 },
+    "pixel-size": { "type": "float", "name": "Pixel size (units)", "description": "Size of one pixel in editor units (30 = one full block).", "default": 7.5, "min": 0.5, "max": 30 },
+    "start-channel": { "type": "int", "name": "First color channel", "default": 100, "min": 1, "max": 900 },
+    "max-colors": { "type": "int", "name": "Max colors", "description": "If the image has more colors, they are reduced automatically.", "default": 400, "min": 2, "max": 900 },
+    "max-dimension": { "type": "int", "name": "Max image side (px)", "default": 128, "min": 8, "max": 512 }
+  }
+}
