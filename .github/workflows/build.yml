@@ -13,10 +13,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # fmt 11 does not compile with the NDK r29 clang; use an older NDK
+      - name: Select NDK older than r29
+        run: |
+          ls /usr/local/lib/android/sdk/ndk
+          NDK=$(ls -d /usr/local/lib/android/sdk/ndk/27.* 2>/dev/null | sort -V | tail -n1)
+          if [ -z "$NDK" ]; then NDK=$(ls -d /usr/local/lib/android/sdk/ndk/* | grep -v '/29\.' | sort -V | tail -n1); fi
+          echo "Using NDK: $NDK"
+          for v in ANDROID_NDK_LATEST_HOME ANDROID_NDK_ROOT ANDROID_NDK_HOME ANDROID_NDK; do
+            echo "$v=$NDK" >> $GITHUB_ENV
+          done
       - uses: geode-sdk/build-geode-mod@main
         with:
-          bindings: geode-sdk/bindings
-          bindings-ref: main
+          sdk: latest
           combine: true
           target: ${{ matrix.target }}
 
