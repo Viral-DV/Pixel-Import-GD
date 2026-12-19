@@ -83,12 +83,55 @@ static void importImage(std::filesystem::path const& path) {
     }
     img->release();
 
-    // 2. Create color channels (in the editor layer and in the level settings, so they are saved)
+    // 2. Allocate color channels: continue after channels already used by objects in the level,
+    //    and reuse a channel when an identical color already exists in our range
     GJEffectManager* em1 = lel->m_effectManager;
     GJEffectManager* em2 = lel->m_levelSettings ? lel->m_levelSettings->m_effectManager : nullptr;
+
+    int maxUsed = startCh - 1;
+    if (lel->m_objects) {
+        for (auto obj : CCArrayExt<GameObject*>(lel->m_objects)) {
+            if (obj->m_baseColor) {
+                int id = obj->m_baseColor->m_colorID;
+                if (id >= startCh && id < 1000) maxUsed = std::max(maxUsed, id);
+            }
+            if (obj->m_detailColor) {
+                int id = obj->m_detailColor->m_colorID;
+                if (id >= startCh && id < 1000) maxUsed = std::max(maxUsed, id);
+            }
+        }
+    }
+
+    std::unordered_map<uint32_t, int> existing;
+    if (em1) {
+        for (int chn = startCh; chn <= maxUsed; ++chn) {
+            if (auto act = em1->getColorAction(chn)) {
+                auto c = act->m_color;
+                existing[((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | c.b] = chn;
+            }
+        }
+    }
+
+    std::vector<int> chanOf(palette.size(), 0);
+    std::vector<bool> isNew(palette.size(), false);
+    int nextFree = maxUsed + 1;
     for (size_t i = 0; i < palette.size(); ++i) {
-        setChannelColor(em1, startCh + (int)i, palette[i]);
-        if (em2 && em2 != em1) setChannelColor(em2, startCh + (int)i, palette[i]);
+        uint32_t key = ((uint32_t)palette[i].r << 16) | ((uint32_t)palette[i].g << 8) | palette[i].b;
+        auto it = existing.find(key);
+        if (it != existing.end()) {
+            chanOf[i] = it->second;
+        } else {
+            chanOf[i] = nextFree++;
+            isNew[i] = true;
+        }
+    }
+    if (nextFree - 1 > 999) {
+        return alertMsg("Not enough free color channels (max 999). Use fewer colors or a lower 'First color channel'.");
+    }
+    for (size_t i = 0; i < palette.size(); ++i) {
+        if (!isNew[i]) continue;
+        setChannelColor(em1, chanOf[i], palette[i]);
+        if (em2 && em2 != em1) setChannelColor(em2, chanOf[i], palette[i]);
     }
 
     // 3. Place blocks (merge horizontal runs of the same color)
@@ -111,7 +154,7 @@ static void importImage(std::filesystem::path const& path) {
             if (auto obj = lel->createObject(objID, pos, true)) {
                 obj->updateCustomScaleX(run * pxSize / 30.f);
                 obj->updateCustomScaleY(sy);
-                int ch = startCh + c;
+                int ch = chanOf[c];
                 if (obj->m_baseColor) obj->m_baseColor->m_colorID = ch;
                 if (obj->m_detailColor) obj->m_detailColor->m_colorID = ch;
                 created->addObject(obj);
