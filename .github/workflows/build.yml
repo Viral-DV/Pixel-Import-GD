@@ -13,13 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: List installed NDKs
-        run: ls /usr/local/lib/android/sdk/ndk
+      # SDK version is taken from mod.json (5.11.2), NDK is the runner default
       - uses: geode-sdk/build-geode-mod@main
         with:
-          # sdk defaults to "given" = the version from mod.json (5.11.2)
-          # NDK 29 breaks fmt 11, so use NDK 27
-          android-ndk-version: 27.3.13750724
           combine: true
           target: ${{ matrix.target }}
 
